@@ -86,7 +86,7 @@ with specialist_slugs (slug, position) as (
   where key = 'service_arrangement'
 ), merged as (
   select jsonb_agg(item.slug order by item.position) as slider
-  from existing,
+  fr= m existing,
   lateral (
     select stored_item.slug, stored_item.position
     from jsonb_array_elements_text(existing.slider) with ordinality as stored_item(slug, position)

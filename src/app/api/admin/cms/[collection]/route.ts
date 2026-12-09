@@ -275,6 +275,16 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const error = blogValidationError(body.item as Record<string, unknown>);
     if (error) return invalid(error);
   }
+  if (collection === "gallery") {
+    const item = body.item as Record<string, unknown>;
+    const image = normaliseImage(item.image);
+    if (!str(item.id, 140)) return invalid("The gallery item is missing its ID. Please reopen the editor and try again.");
+    if (!image) return invalid("Add a gallery image before saving.");
+    if (!safeImage(image)) return invalid("The gallery image reference is invalid. Upload it again or use a valid HTTPS image URL.");
+  }
+  if (collection === "faqs" && !str((body.item as Record<string, unknown>).id, 140)) {
+    return invalid("The FAQ is missing its ID. Please reopen the editor and try again.");
+  }
   const row = toRow(collection, body.item); if (!row) return invalid();
   const originalId = str(body.originalId || body.item[cfg.key === "slug" ? "slug" : "id"],140);
   const { data: existing, error: lookupError } = originalId ? await admin.client.from(cfg.table).select("id,status,legacy_key").eq(cfg.key, originalId).maybeSingle() : { data: null, error: null };

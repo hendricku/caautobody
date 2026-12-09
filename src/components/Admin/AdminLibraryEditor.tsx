@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Swal from "sweetalert2";
 import CmsImageField from "@/components/Admin/CmsImageField";
 import { useCmsCollection, type CmsCollection } from "@/lib/cms/useCmsCollection";
+import { freshLegacyKey } from "@/lib/cms/content-duplicate";
 import { faqCategories } from "@/lib/siteContent";
 
 type Kind = Extract<CmsCollection, "faqs" | "gallery">;
@@ -23,6 +24,8 @@ export default function AdminLibraryEditor({ collection, id }: { collection: Kin
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
+  // Keep the same key if the network fails and the user retries the save.
+  const newItemId = useRef("");
 
   useEffect(() => {
     if (!loaded && (record || (!id && ready))) {
@@ -33,6 +36,7 @@ export default function AdminLibraryEditor({ collection, id }: { collection: Kin
 
   const canPublish = role !== "editor";
   const noun = collection === "faqs" ? "FAQ" : "gallery image";
+  const routeCollection = collection === "faqs" ? "faq" : collection;
   const existing = Boolean(record);
 
   async function persist(status: "draft" | "published", thenPreview = false) {
@@ -51,11 +55,12 @@ export default function AdminLibraryEditor({ collection, id }: { collection: Kin
     if (previewTab) previewTab.opener = null;
     setBusy(true);
     try {
-      const saved = await save({ ...form, status }, record?.id);
+      const itemId = form.id || (newItemId.current ||= freshLegacyKey(collection));
+      const saved = await save({ ...form, id: itemId, status }, record?.id);
       setForm(saved);
       setDirty(false);
-      if (!existing) router.replace(`/caautobodyadmin/${collection}/${encodeURIComponent(saved.id)}`);
-      if (thenPreview) { const destination = `/caautobodyadmin/${collection}/${encodeURIComponent(saved.id)}/preview`; if (previewTab && !previewTab.closed) previewTab.location.replace(destination); else window.open(destination, "_blank", "noopener,noreferrer"); }
+      if (!existing) router.replace(`/caautobodyadmin/${routeCollection}/${encodeURIComponent(saved.id)}`);
+      if (thenPreview) { const destination = `/caautobodyadmin/${routeCollection}/${encodeURIComponent(saved.id)}/preview`; if (previewTab && !previewTab.closed) previewTab.location.replace(destination); else window.open(destination, "_blank", "noopener,noreferrer"); }
       void Swal.fire({ icon: "success", title: thenPreview ? "Draft saved for preview" : status === "published" ? `${noun} published` : "Draft saved", timer: 1400, showConfirmButton: false });
     } catch (reason) {
       previewTab?.close();
@@ -67,18 +72,18 @@ export default function AdminLibraryEditor({ collection, id }: { collection: Kin
 
   function preview() {
     if (existing && form.status === "published") {
-      window.open(`/caautobodyadmin/${collection}/${encodeURIComponent(form.id)}/preview`, "_blank", "noopener,noreferrer");
+      window.open(`/caautobodyadmin/${routeCollection}/${encodeURIComponent(form.id)}/preview`, "_blank", "noopener,noreferrer");
       return;
     }
     void persist("draft", true);
   }
 
   if (!ready && !loaded) return <p className="admin-loading">Loading editor...</p>;
-  if (id && !record) return <div className="admin-empty"><strong>Content not found</strong><Link className="admin-editor__secondary" href={`/caautobodyadmin/${collection}`}>Back to {collection}</Link></div>;
+  if (id && !record) return <div className="admin-empty"><strong>Content not found</strong><Link className="admin-editor__secondary" href={`/caautobodyadmin/${routeCollection}`}>Back to {collection}</Link></div>;
 
   return <form className="admin-editor" onInputCapture={() => setDirty(true)} onChangeCapture={() => setDirty(true)} onSubmit={(event) => { event.preventDefault(); void persist(form.status === "published" ? "published" : "draft"); }}>
     <header className="admin-editor__top">
-      <div><Link className="admin-editor__back" href={`/caautobodyadmin/${collection}`}>← All {collection}</Link><label className="admin-editor__title-field"><span>{collection === "faqs" ? "FAQ question" : "Image caption"}</span>{collection === "faqs" ? <input aria-label="FAQ question" required value={(form as Faq).question} onChange={(event) => setForm({ ...(form as Faq), question: event.target.value })} placeholder="Enter the FAQ question" /> : <input aria-label="Image caption" required value={(form as Gallery).caption} onChange={(event) => setForm({ ...(form as Gallery), caption: event.target.value })} placeholder="Enter the image caption" />}</label><p className="admin-editor__lede">Prepare the content as a Draft, then publish only when it is ready for the public website.</p></div>
+      <div><Link className="admin-editor__back" href={`/caautobodyadmin/${routeCollection}`}>← All {collection}</Link><label className="admin-editor__title-field"><span>{collection === "faqs" ? "FAQ question" : "Image caption"}</span>{collection === "faqs" ? <input aria-label="FAQ question" required value={(form as Faq).question} onChange={(event) => setForm({ ...(form as Faq), question: event.target.value })} placeholder="Enter the FAQ question" /> : <input aria-label="Image caption" required value={(form as Gallery).caption} onChange={(event) => setForm({ ...(form as Gallery), caption: event.target.value })} placeholder="Enter the image caption" />}</label><p className="admin-editor__lede">Prepare the content as a Draft, then publish only when it is ready for the public website.</p></div>
       <div className="admin-editor__status-line">{dirty ? <span className="admin-editor__dirty">Unsaved changes</span> : null}<span className={`admin-status-badge admin-status-badge--${form.status || "draft"}`}>{form.status || "draft"}</span></div>
     </header>
     {error ? <p className="admin-note" role="alert">CMS error: {error}</p> : null}
@@ -95,7 +100,7 @@ export default function AdminLibraryEditor({ collection, id }: { collection: Kin
         <button className="admin-editor__secondary" type="button" disabled={busy} onClick={() => void persist("draft")}>{busy ? "Saving..." : "Save draft"}</button>
         <button className="admin-editor__secondary" type="button" disabled={busy} onClick={preview}>Preview</button>
         {canPublish ? <button className="admin-primary" type="button" disabled={busy} onClick={() => void persist("published")}>{busy ? "Publishing..." : form.status === "published" ? "Update" : "Publish"}</button> : null}
-        <Link className="admin-editor__secondary" href={`/caautobodyadmin/${collection}`}>Cancel</Link>
+        <Link className="admin-editor__secondary" href={`/caautobodyadmin/${routeCollection}`}>Cancel</Link>
       </div></section>
         {collection === "gallery" ? <section className="admin-editor__panel"><h2>Featured image</h2><CmsImageField id="gallery-image" label="Gallery image" purpose="gallery" value={(form as Gallery).image} onChange={(image) => { setDirty(true); setForm({ ...(form as Gallery), image }); }} /></section> : null}
         <p className="admin-editor__notice">Preview uses the saved version. For an unsaved new record, Preview saves it as a private Draft first.</p></aside>
